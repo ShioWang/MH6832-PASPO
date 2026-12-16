@@ -1,6 +1,8 @@
 # MH6832 · PASPO 投资组合实验
 
-**先看 [8 页综合报告](reports/report.pdf)**　·　[可编辑 Word](reports/report.docx)　·　[Excel 图表与数据](reports/charts.xlsx)　·　[下载区](https://github.com/ShioWang/MH6832-PASPO/releases/tag/v1.0.0)
+**English report** · [PDF](reports/report_en.pdf) · [Editable Word document](reports/report_en.docx)
+
+**中文报告** · [PDF](reports/report.pdf)　·　[可编辑 Word](reports/report.docx)　·　[Excel 图表与数据](reports/charts.xlsx)　·　[下载区](https://github.com/ShioWang/MH6832-PASPO/releases/tag/v1.0.0)
 
 小组复现了 [Winkel 等人的 PASPO](https://github.com/niklasdbs/paspo) 在投资组合上的部分实验。我们想知道，每次调仓都符合持仓限制时，波动上升会让最差的结果变多糟？把一部分资金按固定比例配置，能否降低调仓的代价？
 
