@@ -1,0 +1,23 @@
+﻿MH6832 / PASPO   本地新增实验、代码与复核材料
+总报告与展示图表见 PASPO_01_Brief.zip。这里按原目录保留本地研究结果。无需重新训练就能查看结果表。先解压，保留子目录结构。
+
+直接查数据
+• Local_baseline_seed999 包含本地单种子初训的曲线、日志指标、配置和脚本。250,368 步，未并入三种算法的共同种子比较。
+• Matched_Evaluation_2026-12-13/results/matched_summary.csv 为统一复评。
+• Teammate_Code_2026-12-15/review 是本地复算和异常回放。verified_data.csv 中 stochastic 和 deterministic 两种规则分列。这里沿用队友的模型和原始测试结果。
+• Boundary_Study_2026-12-15 包含确定性动作边界调整。dynamic_study 和 info_ablation 分别包含调仓及上期信息对照。各自先看 summary.csv。
+• Boundary_Study_2026-12-15/hybrid_study 与 Risk_PASPO_2026-12-15 各有专题 PDF、Excel、逐回合结果和代码。后者 weights 里是续训后的网络参数，仍需原始标准化统计。主结果与失败尝试分开存放，logs/attempt2 不计入主结果。
+
+只复核两项扩展
+在解压后的 PASPO_Research 目录，用安装了 NumPy 的 Python 环境分别执行以下命令。它们读取随包数据，无需原始模型。
+python Boundary_Study_2026-12-15/hybrid_study/audit.py
+python Risk_PASPO_2026-12-15/audit.py
+
+需要用原模型复查边界时
+请将已有 Groupwork_Code 放入 Teammate_Code_2026-12-15 目录，与 review 同级。用原项目的 Python 环境，在 Boundary_Study_2026-12-15 目录运行下列命令。输出目录必须是新目录。Windows 尚未实测。
+python team_replay.py ../Teammate_Code_2026-12-15/Groupwork_Code original --out win_original
+python team_replay.py ../Teammate_Code_2026-12-15/Groupwork_Code guard --out win_guard
+如需测试独立路径，可在每条命令中加入 --paths paths_20261215.npz 并另取输出目录名称。
+
+复跑范围
+这是研究材料包。作者代码、Python 环境、队友原始压缩包、原始训练检查点、初训中间模型和文档制作工具未附带。原目录 README 中对本机脚本和归档的说明仅供参考。完整推理及续训依赖原作者仓库和队友的模型。部分旧版核验与初训脚本引用本机 ~/Projects/paspo、原 12 月 12 日目录或本地运行记录，异机重跑需按已有位置调整。为避免覆盖，请在副本中操作。打包副本中的个人主目录已简写为 ~，校验以本包 SHA256SUMS.txt 为准。
