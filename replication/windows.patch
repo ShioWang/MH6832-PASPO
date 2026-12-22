@@ -1,0 +1,123 @@
+--- a/src/main.py
++++ b/src/main.py
+@@ -4,6 +4,7 @@
+ import logging
+ from typing import List
+ 
++import cvxpy  # Windows: load native solver libs before ray, else access violation
+ import hydra
+ from ray.air import CheckpointConfig
+ 
+@@ -24,7 +25,7 @@
+ @hydra.main(version_base=None, config_path="../run_config", config_name="config")
+ def main(cfg: DictConfig):
+     if not ray.is_initialized():
+-        ray.init(local_mode=cfg["local_mode"], log_to_driver=False)
++        ray.init(local_mode=cfg["local_mode"], log_to_driver=False, num_gpus=cfg["config"].get("num_gpus", None), include_dashboard=False)
+ 
+     ray_cfg = ConfigConverter.generate_ray_config_omegaconf(cfg)
+     
+@@ -46,36 +47,17 @@
+             
+         def on_trial_start(self, iteration: int, trials: List[Trial], trial: Trial, **info):
+             import os
+-            affinity = os.sched_getaffinity(0)
+-            os.sched_setaffinity(os.getpid(), affinity) 
++            affinity = os.sched_getaffinity(0) if hasattr(os, "sched_getaffinity") else None
++            os.sched_setaffinity(os.getpid(), affinity) if affinity is not None and hasattr(os, "sched_setaffinity") else None 
+             #this ensures that the process of the worker can run on all cores and is not bound by ray
+                         
+             import torch
+             torch.set_num_threads(number_of_torch_threads)
+-            import numpy as np
+-            #this is an ugly hack to get the result of the first evaluation in wandb...
+-            from ray.air.callbacks.wandb import _QueueItem
+-            
+-            result = ray.get(trial.runner.evaluate.remote())
+-            constraint_violation_distance = result["evaluation"]["custom_metrics"]["constraint_violation_distance"]
+-        
+-            result["evaluation"]["custom_metrics"]["constraint_violation_distance_total"] = np.sum(constraint_violation_distance)
+-            result["evaluation"]["custom_metrics"]["constraint_violation_distance_mean"] = np.mean(constraint_violation_distance)
+-            
+-            result["evaluation"]["custom_metrics"]["bool_violation_total"] = np.sum(result["evaluation"]["custom_metrics"]["bool_violation"])
+-            result["evaluation"]["custom_metrics"]["bool_violation_mean"] = np.mean(result["evaluation"]["custom_metrics"]["bool_violation"])
+-            
+-            result["evaluation"]["custom_metrics"]["bool_violations_total"] = np.sum(result["evaluation"]["custom_metrics"]["bool_violations"])
+-            result["evaluation"]["custom_metrics"]["bool_violations_mean"] = np.mean(result["evaluation"]["custom_metrics"]["bool_violations"])
+ 
+-            result["timesteps_total"] = 0
+-            run_cfg.callbacks[0]._trial_queues[trial].put((_QueueItem.RESULT, result))
+-
+-            
+         def on_trial_restore(self, iteration: int, trials: List[Trial], trial: Trial, **info):
+             import os
+-            affinity = os.sched_getaffinity(0)
+-            os.sched_setaffinity(os.getpid(), affinity) 
++            affinity = os.sched_getaffinity(0) if hasattr(os, "sched_getaffinity") else None
++            os.sched_setaffinity(os.getpid(), affinity) if affinity is not None and hasattr(os, "sched_setaffinity") else None 
+             #this ensures that the process of the worker can run on all cores and is not bound by ray
+             
+             import torch
+--- a/src/models/lambda_penalty_model.py
++++ b/src/models/lambda_penalty_model.py
+@@ -10,7 +10,7 @@
+         #This model outputs the summed weightes penalty terms
+         super(LambdaPenaltyModel, self).__init__()
+ 
+-        self.availabe_device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
++        # (patched) device now follows the module itself, see availabe_device property below
+ 
+         self.learning_rate = config_lambda_model["lambda_model_lr"]
+ 
+@@ -29,6 +29,12 @@
+         self.lambda_optimizer = torch.optim.Adam(self.parameters(), lr=self.learning_rate)
+         
+ 
++    @property
++    def availabe_device(self):
++        # Patched for Windows/CUDA torch: the original code picked 'cuda' whenever CUDA was available,
++        # but RLlib keeps this module on CPU when num_gpus=0 -> device mismatch. Follow the weights instead.
++        return self.lagrange_multiplier.weight.device
++
+     def forward(self, x):
+         out = self.lagrange_multiplier(x)
+         return out
+--- a/src/utils/lp_sub_proc.py
++++ b/src/utils/lp_sub_proc.py
+@@ -21,8 +21,8 @@
+                 pass
+     
+ def _worker(q, result_queue):
+-    affinity = os.sched_getaffinity(0)
+-    os.sched_setaffinity(os.getpid(), affinity) 
++    affinity = os.sched_getaffinity(0) if hasattr(os, "sched_getaffinity") else None
++    os.sched_setaffinity(os.getpid(), affinity) if affinity is not None and hasattr(os, "sched_setaffinity") else None 
+     #this ensures that the process of the worker can run on all cores and is not bound by ray
+     
+     from utils.lp_solver import solve_min_max
+--- a/financial-markets-gym/financial_markets_gym/envs/financial_markets_env.py
++++ b/financial-markets-gym/financial_markets_gym/envs/financial_markets_env.py
+@@ -16,6 +16,9 @@
+ class EnvMode():
+     TRAINING = "TRAINING"
+     EVALUATION = "EVALUATION"
++
++_PREDET_CACHE = {}
++
+ 
+ class FinancialMarketsEnv(gym.Env):
+ 
+@@ -254,9 +257,10 @@
+         try:
+             # df_trajectories.to_csv(file_name, index=False)
+             # df_trajectories.to_csv(f'{file_name}.gz', index=False, compression='gzip')
+-            with importlib.resources.open_binary("financial_markets_gym.envs.models", file_name) as file:
+-                # data_out = pd.read_csv(fo, compression="gzip")
+-                np_array = np.genfromtxt(file, delimiter=',', skip_header=1)
++            if file_name not in _PREDET_CACHE:  # parse the CSV only once per process
++                with importlib.resources.open_binary("financial_markets_gym.envs.models", file_name) as file:
++                    _PREDET_CACHE[file_name] = np.genfromtxt(file, delimiter=',', skip_header=1)
++            np_array = _PREDET_CACHE[file_name].copy()
+             number_trajectories = int(np.max(np_array[:, 0])) + 1 #+1 due to zero indexing
+ 
+             if list_reordering is not None:
